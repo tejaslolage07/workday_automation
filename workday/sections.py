@@ -11,12 +11,27 @@ from typing import Callable
 from playwright.async_api import Page
 
 from . import pw
-
+from .forms import FieldInfo, _loc
 from .wizard import NEXT_BTN, footer_label
 
 # section heading -> a field key that exists once an entry is open (used to count open entries)
 SECTIONS = {"Work Experience": "jobTitle", "Education": "schoolName,school", "Certifications": "certification",
             "Languages": "language", "Websites": "url"}
+
+# the fields that live inside ONE entry of each repeatable section. A required one of these that cannot be
+# answered (e.g. a school that is not in the tenant's list) is what lets the user skip that whole entry.
+ENTRY_KEYS = {
+    "Work Experience": ("jobTitle", "companyName", "location", "currentlyWorkHere", "startDate", "endDate", "roleDescription"),
+    "Education": ("schoolName", "school", "degree", "fieldOfStudy", "gradeAverage", "firstYearAttended", "lastYearAttended"),
+    "Certifications": ("certification", "certificationNumber", "issuedDate", "expirationDate"),
+    "Languages": ("language",),
+    "Websites": ("url",),
+}
+
+
+def section_of(key: str) -> str | None:
+    return next((title for title, keys in ENTRY_KEYS.items() if key in keys), None)
+
 
 _TITLES_JS = """() => [...document.querySelectorAll("[data-automation-id='add-button']")].map(e => {
     let n = e;
@@ -54,6 +69,46 @@ async def ensure_entries(page: Page, title: str, needed: int, say: Callable[[str
             break
         have = now
     return have
+
+
+_HAS_DELETE = ("ancestor::*[.//button[contains(normalize-space(.), 'Delete') or contains(@aria-label, 'Delete') "
+               "or contains(@title, 'Delete')]][1]")
+
+
+async def entry_panel(page: Page, f: FieldInfo):
+    """The panel of the repeatable-section entry holding field ``f``: its nearest container that has a Delete
+    button. Returns None unless that container holds exactly ONE entry of the section (so a field that is not
+    part of an entry can never lead to some other entry being deleted)."""
+    section = section_of(f.key)
+    if not section:
+        return None
+    panel = _loc(page, f).locator(f"xpath={_HAS_DELETE}")
+    if not await panel.count():
+        return None
+    probe = ", ".join(f"[data-automation-id='formField-{k}']" for k in SECTIONS[section].split(","))
+    return panel if await panel.locator(probe).count() == 1 else None
+
+
+async def remove_entry(page: Page, f: FieldInfo, say: Callable[[str], None] = print) -> bool:
+    """Delete the entry that holds ``f`` (it cannot be filled and the user chose to skip it). True once the
+    section has one entry fewer. Entries after it move up, so the caller must rescan the form."""
+    panel = await entry_panel(page, f)
+    if panel is None:
+        say("  ! this field is not inside a removable entry")
+        return False
+    section = section_of(f.key)
+    before = await open_entries(page, SECTIONS[section])
+    button = panel.get_by_role("button", name=re.compile(r"^\s*Delete\b", re.I))
+    if not await button.count():
+        say("  ! no Delete button found for that entry")
+        return False
+    await button.first.click()
+    await page.wait_for_timeout(900)
+    dialog = page.locator("[role='dialog']")
+    if await dialog.count():  # some tenants ask to confirm
+        await dialog.get_by_role("button", name=re.compile(r"^\s*(Delete|Yes|OK|Confirm)\s*$", re.I)).last.click()
+        await page.wait_for_timeout(700)
+    return await open_entries(page, SECTIONS[section]) < before
 
 
 SUBMITTED_RE = re.compile(r"application (has been |was )?(successfully )?submitted|thank you for (applying|your (application|interest))|"

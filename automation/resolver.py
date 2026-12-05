@@ -35,6 +35,7 @@ class ProfileResolver:
         self.resume_path = resume_path
         self.bank = bank  # [{question, norm_question, answer}]
         self.company_hints = company_hints or []   # tenant / company names: "have you worked for <company>?"
+        self.skipped: dict[str, set[int]] = {}      # section -> profile entries the user skipped during this run
 
     # ---- 1. standard keys -------------------------------------------------------------
     def by_key(self, f: FieldInfo):
@@ -77,11 +78,29 @@ class ProfileResolver:
         "phd": ["Doctor", "PhD", "Doctorate"], "diploma": ["Diploma"],
     }
 
+    def _section_list(self, section: str) -> list:
+        p = self.p
+        return {"Work Experience": p["work_experience"], "Education": p["education"], "Certifications": p["certifications"],
+                "Languages": p["languages"], "Websites": [u for u in p["links"].values() if u]}[section]
+
+    def _live(self, section: str) -> list:
+        """The profile's entries for a section, minus any the user chose to skip during this run."""
+        gone = self.skipped.get(section, ())
+        return [e for j, e in enumerate(self._section_list(section)) if j not in gone]
+
+    def skip_entry(self, section: str, occ: int) -> None:
+        """The user skipped the ``occ``-th entry Workday currently shows for ``section`` (it could not be filled and
+        was removed): the entries after it move up, so later fields must map to the next profile entry."""
+        gone = self.skipped.setdefault(section, set())
+        live = [j for j in range(len(self._section_list(section))) if j not in gone]
+        if occ < len(live):
+            gone.add(live[occ])
+
     def by_section(self, f: FieldInfo):
         p, i, k = self.p, f.occ, f.key
-        nth = lambda lst: lst[i] if i < len(lst) else None
+        nth = lambda section: (self._live(section)[i] if i < len(self._live(section)) else None)
         if k in ("jobTitle", "companyName", "location", "currentlyWorkHere", "startDate", "endDate", "roleDescription"):
-            e = nth(p["work_experience"])
+            e = nth("Work Experience")
             if not e:
                 return None
             if k == "currentlyWorkHere":
@@ -92,7 +111,7 @@ class ProfileResolver:
                     "startDate": e.get("start"), "endDate": e.get("end"),
                     "roleDescription": e.get("description")}[k] or None
         if k in ("schoolName", "school", "degree", "fieldOfStudy", "gradeAverage", "firstYearAttended", "lastYearAttended"):
-            e = nth(p["education"])
+            e = nth("Education")
             if not e:
                 return None
             if k == "degree":
@@ -109,17 +128,17 @@ class ProfileResolver:
             return {"schoolName": e.get("school"), "school": e.get("school"), "gradeAverage": e.get("gpa"),
                     "firstYearAttended": e.get("start_year"), "lastYearAttended": e.get("end_year")}[k] or None
         if k == "language":
-            e = nth(p["languages"])
+            e = nth("Languages")
             return [e["language"]] if e and e.get("language") else None
         if k in ("certification", "certificationNumber", "issuedDate", "expirationDate"):
-            e = nth(p["certifications"])
+            e = nth("Certifications")
             if not e:
                 return None
             v = {"certification": e.get("name"), "certificationNumber": e.get("number"),
                  "issuedDate": e.get("issued"), "expirationDate": e.get("expires")}[k]
             return ([v] if k == "certification" else v) if v else None
         if k == "url":
-            urls = [u for u in p["links"].values() if u]
+            urls = self._live("Websites")
             return urls[i] if i < len(urls) else None
         if k == "skills":
             return Multi(p["skills"][:15]) if p["skills"] else None

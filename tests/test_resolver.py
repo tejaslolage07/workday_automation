@@ -137,6 +137,47 @@ def test_answer_bank_is_reused_for_the_same_question():
     assert r(field("b" * 32, "Completely different question about pets")) is None
 
 
+def _three_schools():
+    q = copy.deepcopy(P)
+    q["education"] = [{"school": s, "degree": "B.Tech", "field_of_study": f, "gpa": "", "start_year": "2010", "end_year": "2014"}
+                      for s, f in (("School A", "Physics"), ("School B", "Maths"), ("School C", "Chemistry"))]
+    return q
+
+
+def test_skipping_an_entry_moves_later_entries_up():
+    """Workday numbers entries by position. When the entry for profile item 0 is removed, the entry now at
+    position 0 is profile item 1: filling it from item 0 again would enter the wrong school's data."""
+    r = resolver(_three_schools())
+    school = lambda occ: r(field("school", "School or University", "multiselect", occ=occ))
+    major = lambda occ: r(field("fieldOfStudy", "Field of Study", "dropdown", occ=occ))
+    assert [school(0), school(1), school(2), school(3)] == ["School A", "School B", "School C", None]
+    r.skip_entry("Education", 0)                       # entry 0 (School A) was removed from the form
+    assert [school(0), school(1), school(2)] == ["School B", "School C", None]
+    assert major(0) == ["Maths"] and major(1) == ["Chemistry"]      # every field of an entry follows its school
+    r.skip_entry("Education", 1)                       # Workday now shows B, C; the user skips position 1 (School C)
+    assert [school(0), school(1)] == ["School B", None]
+    assert r(field("jobTitle", "Job Title", "text", occ=0)) is None   # other sections are untouched
+
+
+def test_skipping_one_section_does_not_touch_another():
+    q = _three_schools()
+    q["work_experience"] = [{"title": "First", "company": "X", "location": "", "start": "2020-01", "end": "2021-01", "current": False, "description": ""},
+                            {"title": "Second", "company": "Y", "location": "", "start": "2021-02", "end": "2022-01", "current": False, "description": ""}]
+    r = resolver(q)
+    r.skip_entry("Education", 0)
+    assert r(field("jobTitle", "Job Title", "text", occ=0)) == "First" and r(field("jobTitle", "Job Title", "text", occ=1)) == "Second"
+    r.skip_entry("Work Experience", 0)
+    assert r(field("jobTitle", "Job Title", "text", occ=0)) == "Second"
+
+
+def test_which_fields_belong_to_a_removable_entry():
+    from workday.sections import section_of
+    assert section_of("school") == "Education" and section_of("schoolName") == "Education" and section_of("degree") == "Education"
+    assert section_of("jobTitle") == "Work Experience" and section_of("language") == "Languages"
+    for plain in ("legalName--firstName", "phoneNumber", "source", "skills", "a" * 32):   # never offered a skip
+        assert section_of(plain) is None, plain
+
+
 def test_resume_goes_to_file_widgets():
     assert resolver(P)(field("", "Upload a file", "file")) == "/tmp/resume.pdf"
 

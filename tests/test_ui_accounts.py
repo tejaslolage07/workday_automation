@@ -4,6 +4,7 @@
     .venv/bin/python tests/test_ui_accounts.py [screenshot-path]
 """
 import asyncio
+import os
 import sys
 import uuid
 
@@ -16,7 +17,7 @@ async def main(shot: str | None) -> None:
         b = await p.chromium.launch(headless=True)
         pg = await (await b.new_context(viewport={"width": 1280, "height": 760})).new_page()
         pg.on("pageerror", lambda e: problems.append(f"pageerror: {e}"))
-        await pg.goto("http://127.0.0.1:8000/")
+        await pg.goto(os.environ.get("APP_BASE", "http://127.0.0.1:8000/"))   # a throwaway server, not a real one
         await pg.get_by_text("New here? Create an account").click()
         await pg.locator("input[type=email]").fill(f"ui-{uuid.uuid4().hex[:6]}@local.test")
         await pg.locator("input[type=password]").fill("correct-horse-battery-9")

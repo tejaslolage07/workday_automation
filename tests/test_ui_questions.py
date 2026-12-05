@@ -3,12 +3,13 @@
     .venv/bin/python tests/test_ui_questions.py [screenshot-path]
 """
 import asyncio
+import os
 import sys
 import uuid
 
 from playwright.async_api import async_playwright
 
-BASE = "http://127.0.0.1:8000/"
+BASE = os.environ.get("APP_BASE", "http://127.0.0.1:8000/")   # point at a throwaway server, not a real one
 LEGAL = ["Legally authorised to work in the job's country?", "Will you need visa sponsorship?", "Willing to relocate?",
          "Are you 18 or older?"]
 

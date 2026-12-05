@@ -23,9 +23,9 @@ from app.config import RUN_ARTIFACTS, VIEWPORT
 from workday import auth as wauth
 from workday.forms import FieldInfo, collect_options
 from workday.mailcheck import ImapConfig, wait_for_verification
-from workday.sections import ensure_entries, submit_application
+from workday.sections import ensure_entries, entry_panel, remove_entry, section_of, submit_application
 from workday.urls import JobRef
-from workday.wizard import StepRecord, run_wizard
+from workday.wizard import RESCAN, StepRecord, run_wizard
 
 from .hub import RunHub
 from .resolver import ProfileResolver, norm_question
@@ -33,6 +33,10 @@ from .screencast import Screencast
 
 TERMINAL = {"submitted", "not_submitted", "failed", "cancelled"}
 HUMAN_WAIT_SECONDS = 30 * 60
+# The answer the user sends to say "don't fill this entry, drop it" (a school that is not in the company's list, ...)
+SKIP_ENTRY = object()
+# list placeholders that are not real choices (a typeahead with no match shows "No Items.")
+_PLACEHOLDER_OPTION = re.compile(r"^\s*(select one|no items\.?|no matches( found)?|loading\.*)\s*$", re.I)
 
 
 class RunFailed(Exception):
@@ -43,6 +47,7 @@ class ApplyRun:
     def __init__(self, app_id: int, user_id: int, ref: JobRef, dry_run: bool, sem: asyncio.Semaphore):
         self.id, self.user_id, self.ref, self.dry_run, self.sem = app_id, user_id, ref, dry_run, sem
         self.hub = RunHub()
+        self.resolver: ProfileResolver | None = None  # set once the wizard starts; _ask tells it about skipped entries
         self.status = "queued"
         self.step = ""
         self.page: Page | None = None
@@ -351,7 +356,7 @@ class ApplyRun:
         noise = {"inc", "llc", "ltd", "limited", "private", "pvt", "india", "the", "of", "and", "corp", "corporation", "company"}
         words = [w for w in re.findall(r"[A-Za-z]+", self.company) if w.lower() not in noise]
         hints = [self.ref.tenant, *words[:1], "".join(words[:2])]
-        resolver = ProfileResolver(self.profile, str(resume_path), self.bank, company_hints=hints)
+        resolver = self.resolver = ProfileResolver(self.profile, str(resume_path), self.bank, company_hints=hints)
 
         async def sink(name: str, note: str = ""):
             self.dir.mkdir(parents=True, exist_ok=True)
@@ -419,16 +424,31 @@ class ApplyRun:
                 options = await collect_options(page, f)
             except Exception:
                 options = f.options
+        options = [o for o in (options or []) if not _PLACEHOLDER_OPTION.match(o)] or None
+        try:  # inside a removable entry (an Education/Work Experience/... block)? then the user may skip the entry
+            skippable = await entry_panel(page, f) is not None
+        except Exception:
+            skippable = False
         qid = db.execute(
-            "INSERT INTO pending_questions(application_id, field_key, label, widget, options, required, status, created_at) "
-            "VALUES (?,?,?,?,?,?, 'open', ?)", self.id, f.key, f.label or f.key, f.widget,
-            json.dumps(options) if options else None, int(f.required), db.now())
+            "INSERT INTO pending_questions(application_id, field_key, label, widget, options, required, status, created_at, skippable) "
+            "VALUES (?,?,?,?,?,?, 'open', ?, ?)", self.id, f.key, f.label or f.key, f.widget,
+            json.dumps(options) if options else None, int(f.required), db.now(), int(skippable))
         self.set_status("awaiting_answer")
         self.hub.event({"type": "question", "id": qid, "label": f.label or f.key, "widget": f.widget,
-                        "options": options, "required": f.required,
+                        "options": options, "required": f.required, "skippable": skippable,
                         "hint": "That option wasn't available - please choose one." if tried else None})
         self.say(f"Question for you: {f.label or f.key}")
         answer = await self.wait_signal(f"q{qid}")
+        if answer is SKIP_ENTRY:
+            db.execute("UPDATE pending_questions SET status = 'answered', answer = '(skipped this entry)' WHERE id = ?", qid)
+            self.set_status("running")
+            section = section_of(f.key)
+            if section and await remove_entry(page, f, self.say):
+                self.resolver.skip_entry(section, f.occ)  # later entries move up: map them to the next profile entry
+                self.say(f"Skipped: removed that {section} entry (nothing from your profile was entered for it).")
+                return RESCAN
+            self.say("! Could not remove that entry automatically. Use 'Take control' to delete it, or cancel the run.")
+            return None
         answer = str(answer).strip()
         db.execute("UPDATE pending_questions SET status = 'answered', answer = ? WHERE id = ?", answer, qid)
         self.set_status("running")

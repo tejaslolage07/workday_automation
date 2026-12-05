@@ -23,6 +23,9 @@ NEXT_BTN = "[data-automation-id='pageFooterNextButton']"
 SAFE_NEXT = re.compile(r"^(next|save and continue|continue|save & continue)$", re.I)
 Resolver = Callable[[FieldInfo], object]          # may be sync or async
 Asker = Callable[[FieldInfo, object], Awaitable[object]]  # (field, value_that_failed) -> new value
+# An Asker returns this after it changed the page's structure (it removed an entry): the fields scanned so
+# far are stale, and later entries have moved up, so the sweep ends and the caller scans again.
+RESCAN = object()
 Sink = Callable[[str, str], Awaitable[object]]
 
 
@@ -98,6 +101,9 @@ async def fill_visible_fields(page: Page, resolve: Resolver, log: Log, rec: Step
             if f.required and ask:
                 skip.add(key)
                 value = await ask(f, None)
+                if value is RESCAN:
+                    skip.clear()  # field positions changed: what was asked/failed before no longer lines up
+                    return worked + 1
             if value is None or value == "":
                 if f.required:
                     rec.unresolved_required.append(f.key)
@@ -106,6 +112,9 @@ async def fill_visible_fields(page: Page, resolve: Resolver, log: Log, rec: Step
         if not ok and f.required and ask:
             skip.add(key)
             value = await ask(f, value)  # value was unusable (e.g. not among the options)
+            if value is RESCAN:
+                skip.clear()
+                return worked + 1
             ok = bool(value) and await fill_field(page, f, value, log)
         if not ok:
             skip.add(key)

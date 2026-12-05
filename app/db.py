@@ -49,7 +49,8 @@ CREATE INDEX IF NOT EXISTS idx_events_app ON run_events(application_id, id);
 CREATE TABLE IF NOT EXISTS pending_questions (
   id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
   field_key TEXT, label TEXT NOT NULL, widget TEXT NOT NULL, options TEXT, required INTEGER NOT NULL DEFAULT 1,
-  answer TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL);
+  answer TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL,
+  skippable INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS user_settings (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL);
 """
@@ -79,6 +80,10 @@ def connect():
 def init() -> None:
     with connect() as c:
         c.executescript(SCHEMA)
+        # databases created before a column existed: add it (CREATE TABLE IF NOT EXISTS leaves old tables alone)
+        have = {r["name"] for r in c.execute("PRAGMA table_info(pending_questions)")}
+        if "skippable" not in have:
+            c.execute("ALTER TABLE pending_questions ADD COLUMN skippable INTEGER NOT NULL DEFAULT 0")
 
 
 def rows(sql: str, *args) -> list[dict]:

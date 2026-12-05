@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from automation.apply import SKIP_ENTRY
 from automation.manager import RunConflict, RunManager
 from workday.urls import UnsupportedUrl, parse_job_url
 
@@ -335,10 +336,11 @@ def list_applications(user: dict = Depends(current_user)):
 @app.get("/api/applications/{app_id}")
 def application_detail(app_id: int, user: dict = Depends(current_user)):
     a = _own_app(app_id, user["id"])
-    q = db.one("SELECT id, label, widget, options, required FROM pending_questions "
+    q = db.one("SELECT id, label, widget, options, required, skippable FROM pending_questions "
                "WHERE application_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", app_id)
     if q:
         q["options"] = json.loads(q["options"]) if q["options"] else None
+        q["skippable"] = bool(q["skippable"])
     return {**a, "question": q, "live": manager.get(app_id) is not None and a["status"] not in
             ("submitted", "not_submitted", "failed", "cancelled")}
 
@@ -400,16 +402,24 @@ async def email_verified(app_id: int, user: dict = Depends(current_user)):
 
 
 class QuestionAnswer(BaseModel):
-    answer: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(default="", max_length=2000)
+    skip: bool = False   # "don't fill this entry, remove it" (only offered for fields inside a removable entry)
 
 
 @app.post("/api/applications/{app_id}/questions/{qid}")
 async def answer_question(app_id: int, qid: int, body: QuestionAnswer, user: dict = Depends(current_user)):
     run = _live_run(app_id, user["id"])
-    q = db.one("SELECT id FROM pending_questions WHERE id = ? AND application_id = ? AND status = 'open'", qid, app_id)
+    q = db.one("SELECT id, skippable FROM pending_questions WHERE id = ? AND application_id = ? AND status = 'open'", qid, app_id)
     if not q:
         raise HTTPException(404, "That question is no longer open.")
-    run.signal(f"q{qid}", body.answer)
+    if body.skip:
+        if not q["skippable"]:
+            raise HTTPException(400, "This question can't be skipped.")
+        run.signal(f"q{qid}", SKIP_ENTRY)
+    else:
+        if not body.answer.strip():
+            raise HTTPException(400, "Please provide an answer.")
+        run.signal(f"q{qid}", body.answer)
     return {"ok": True}
 
 

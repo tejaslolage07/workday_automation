@@ -70,6 +70,11 @@ generated resume, and stop at Review. Nothing in any of them ever submits.
 | `scripts/e2e_extras.py <guest-url>` | duplicate-start refusal, cancel, live-view input, answer-bank reuse |
 | `scripts/e2e_resume_verify.py <url> --plus TAG` | a run stopped before verification, then resumed by the next run |
 | `scripts/e2e_existing_account.py <url>` | signing in with a login the user saved themselves |
+| `scripts/e2e_skip_entry.py <url>` | a school missing from the company's list: ask, skip the entry, next entry still correct |
+
+Run the scripts and browser tests against a throwaway server, not your real one, once the app holds real data:
+`APP_DATA_DIR=/tmp/wd-test .venv/bin/uvicorn app.main:app --port 8001`, then `--base http://127.0.0.1:8001`
+(`APP_BASE=http://127.0.0.1:8001/` for the `tests/test_ui_*.py` checks).
 
 Offline checks, no network needed: `tests/test_option_matching.py`, `tests/test_resolver.py`,
 `tests/test_auth_helpers.py`. Browser checks (server running): `tests/test_ui_questions.py`, `tests/test_ui_accounts.py`.
@@ -89,6 +94,11 @@ is answered on your behalf until you choose.
 ## Known limits
 
 * Workday tenants differ; an unrecognised required widget pauses the run for you rather than guessing.
+* Company lists (School, Degree, ...) can lack your entry: Cisco's School list has no IIT Goa and no Mount Carmel, and
+  no "Other". The run asks you; for a block like Education or Work Experience you can **Skip this entry**, which removes
+  it from the form (Cisco, for one, accepts Education left empty, and your résumé still carries it). Nothing is entered in
+  its place, and a skip is never saved to the answer bank. Whether a section may be left empty is the company's rule: if
+  Workday insists, the run stops and tells you.
 * Submitting is implemented but has only been exercised up to the Review page (no real applications were sent while building this).
 * If Workday throttles ("currently unavailable" / HTTP 429) the run backs off and retries; it does not try to evade limits.
 * Some tenants put bot protection on the emailed verification link (Motorola Solutions in the test set). Automatic

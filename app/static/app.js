@@ -258,12 +258,16 @@ async function openRun(id, box) {
 }
 function questionForm(id, q) {
   const label = h("div", { class: "qlabel" }, q.label);
+  const real = (q.options || []).filter(o => !/^\s*(select one|no items\.?|no matches( found)?|loading\.*)\s*$/i.test(o));  // placeholders are not choices
   let input;
-  if (q.options && q.options.length) {
-    input = h("select", {}, h("option", { value: "" }, "Choose…"), q.options.filter(o => !/^select one$/i.test(o)).map(o => h("option", { value: o }, o)));
+  if (real.length) {
+    input = h("select", {}, h("option", { value: "" }, "Choose…"), real.map(o => h("option", { value: o }, o)));
   } else if (q.widget === "textarea") input = h("textarea", {});
   else if (q.widget === "checkbox") input = h("select", {}, h("option", { value: "true" }, "Yes / checked"), h("option", { value: "false" }, "No / unchecked"));
-  else input = h("input", q.widget === "date" ? { type: "date" } : { type: "text", placeholder: "" });  // date -> ISO YYYY-MM-DD
+  else if (q.widget === "date") input = h("input", { type: "date" });  // ISO YYYY-MM-DD
+  else if (q.widget === "multiselect" || q.widget === "dropdown")  // a searchable list with no choices to show: the user types search words
+    input = h("input", { type: "text", placeholder: "Search by name (try fewer words)" });
+  else input = h("input", { type: "text", placeholder: "" });
   const err = h("div"); const save = h("button", { class: "btn primary" }, "Answer and continue");
   save.onclick = async () => {
     err.replaceChildren(); if (!input.value.trim()) { err.append(note("err", "Please provide an answer.")); return; }
@@ -271,8 +275,21 @@ function questionForm(id, q) {
     try { await api("POST", `/api/applications/${id}/questions/${q.id}`, { answer: input.value.trim() }); }
     catch (e) { err.append(note("err", e.message)); save.disabled = false; }
   };
+  const buttons = [save];
+  if (q.skippable) {
+    const skip = h("button", { class: "btn" }, "Skip this entry");
+    skip.onclick = async () => {
+      if (!confirm("Skip this entry? It is removed from this application form and nothing from your profile is entered for it.")) return;
+      skip.disabled = save.disabled = true; err.replaceChildren();
+      try { await api("POST", `/api/applications/${id}/questions/${q.id}`, { skip: true }); }
+      catch (e) { err.append(note("err", e.message)); skip.disabled = save.disabled = false; }
+    };
+    buttons.push(skip);
+  }
   return h("div", { class: "card ask" },
-    note("warn", "The company asks something your profile doesn't answer yet. Your answer is saved for next time."), label, input, err, h("div", { style: "margin-top:10px" }, save));
+    note("warn", "The company asks something your profile doesn't answer yet. Your answer is saved for next time."), label, input,
+    q.skippable ? h("div", { class: "small muted", style: "margin-top:8px" }, "If this isn't in the company's list, you can skip the entry. Your résumé is uploaded in the same step and still lists it.") : null,
+    err, h("div", { class: "row", style: "margin-top:10px" }, buttons));
 }
 
 // ---------------------------------------------------------------------------------------- profile
