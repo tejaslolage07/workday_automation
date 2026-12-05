@@ -16,7 +16,7 @@ from typing import Awaitable, Callable
 
 from playwright.async_api import Page
 
-from .forms import FieldInfo, Log, fill_field, scan_fields
+from .forms import FieldInfo, Log, _loc, fill_field, scan_fields
 
 STEP_RE = re.compile(r"current step (\d+) of (\d+)\s*(.*)", re.I)
 NEXT_BTN = "[data-automation-id='pageFooterNextButton']"
@@ -67,6 +67,17 @@ async def _maybe_await(x):
     return await x if inspect.isawaitable(x) else x
 
 
+async def still_visible(page: Page, f: FieldInfo) -> bool:
+    """Is this field still on the page? The list of fields is scanned once per sweep, but answering one
+    field can hide or remove another (ticking "I currently work here" hides "To"): such a field must
+    be neither filled nor asked about."""
+    try:
+        loc = _loc(page, f)
+        return await loc.count() > 0 and await loc.is_visible()
+    except Exception:
+        return False
+
+
 async def fill_visible_fields(page: Page, resolve: Resolver, log: Log, rec: StepRecord,
                               only_invalid: bool = False, ask: Asker | None = None,
                               skip: set | None = None) -> int:
@@ -96,6 +107,8 @@ async def fill_visible_fields(page: Page, resolve: Resolver, log: Log, rec: Step
             continue
         if f.has_value and not only_invalid:
             continue  # already has a value (Workday keeps drafts); don't clobber
+        if worked and not await still_visible(page, f):
+            continue  # an earlier answer in this sweep hid it
         value = await _maybe_await(resolve(f))
         if value is None or value == "":
             if f.required and ask:
@@ -123,6 +136,8 @@ async def fill_visible_fields(page: Page, resolve: Resolver, log: Log, rec: Step
             f"-> {value if not isinstance(value, list) else value[0]!r}")
         if not ok and f.required:
             rec.unresolved_required.append(f.key)
+        if ok and f.widget == "checkbox" and value:
+            return worked  # a tick can show or hide other fields: scan again before going on
     if rec.fields:  # refresh options discovered while filling
         by_key = {(f.fid, f.occ): f for f in fields}
         for d in rec.fields:

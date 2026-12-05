@@ -78,7 +78,7 @@ Run the scripts and browser tests against a throwaway server, not your real one,
 (`APP_BASE=http://127.0.0.1:8001/` for the `tests/test_ui_*.py` checks).
 
 Offline checks, no network needed: `tests/test_option_matching.py`, `tests/test_resolver.py`,
-`tests/test_auth_helpers.py`. Browser checks (server running): `tests/test_ui_questions.py`, `tests/test_ui_accounts.py`.
+`tests/test_auth_helpers.py`, `tests/test_wizard_stale_field.py`. Browser checks (server running): `tests/test_ui_questions.py`, `tests/test_ui_accounts.py`.
 
 `capture/` ran the whole `testing_job_urls.csv` the same way; `python -m capture.consolidate` merges what it saw
 into `artifacts/fields_index.json`. Of the 30 listings, 28 were walked to the Review page (see Known limits for the other two).
