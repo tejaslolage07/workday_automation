@@ -51,6 +51,7 @@ const ICONS = {
   all: "M4 6h16M4 12h16M4 18h16", clock: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", alert: "M12 8v5M12 17h.01M12 3l10 18H2z",
   check: "M5 13l4 4L19 7", inbox: "M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5",
   sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", shrink: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z", out: "M9 4H5v16h4M16 8l4 4-4 4M20 12H9",
 };
 function icon(name) {
@@ -187,6 +188,15 @@ async function openRun(id, box) {
   const img = h("img", { alt: "Live view of the automated browser", tabindex: "0" });
   const ph = h("div", { class: "ph" }, d.live ? "Waiting for the browser…" : "No live view (this run has finished)");
   const screen = h("div", { class: "screen" }, ph, img);
+  if (document.fullscreenEnabled) {  // full-screen view of the browser preview (Esc leaves it; control mode keeps working)
+    const fsBtn = h("button", { class: "fsbtn", type: "button", title: "Full screen", "aria-label": "Full screen" }, icon("expand"));
+    fsBtn.onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else screen.requestFullscreen().catch(() => {}); };
+    screen.addEventListener("fullscreenchange", () => {
+      const on = document.fullscreenElement === screen;
+      fsBtn.replaceChildren(icon(on ? "shrink" : "expand")); fsBtn.title = fsBtn.ariaLabel = on ? "Exit full screen" : "Full screen";
+    });
+    screen.append(fsBtn);
+  }
   const log = h("div", { class: "log" }); const actions = h("div", { class: "actions" }); let control = false;
   const ctl = h("button", { class: "btn small" }, "Take control of the browser");
   ctl.onclick = () => { control = !control; screen.classList.toggle("control", control); ctl.textContent = control ? "Release control" : "Take control of the browser"; if (control) img.focus(); };
