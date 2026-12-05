@@ -70,6 +70,7 @@ generated resume, and stop at Review. Nothing in any of them ever submits.
 | `scripts/e2e_extras.py <guest-url>` | duplicate-start refusal, cancel, live-view input, answer-bank reuse |
 | `scripts/e2e_resume_verify.py <url> --plus TAG` | a run stopped before verification, then resumed by the next run |
 | `scripts/e2e_existing_account.py <url>` | signing in with a login the user saved themselves |
+| `scripts/check_school_search.py` | the searchable-list picker on Cisco's real School list: absent names refused, present names found |
 | `scripts/e2e_skip_entry.py <url>` | a school missing from the company's list: ask, skip the entry, next entry still correct |
 
 Run the scripts and browser tests against a throwaway server, not your real one, once the app holds real data:
@@ -90,6 +91,10 @@ period, salary, relocation, "have you worked here"). **Anything long, compound, 
 agreements, terminations or a follow-up ("if yes, explain") is asked, never guessed**, and your answer is
 remembered. The four legal yes/no questions in your profile start as "Ask me when it comes up"; nothing
 is answered on your behalf until you choose.
+
+Searchable lists (School, Skills, ...) are matched by whole words: an entry is picked only if it names every word you
+gave (so "Mount Carmel University" can never become "Arkansas State University, Mountain Home"). If nothing in the
+company's list qualifies you are asked, and a pick that doesn't qualify is undone.
 
 ## Known limits
 

@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from playwright.async_api import async_playwright  # noqa: E402
 
-from workday.forms import _click_option, _visible_options, ck  # noqa: E402
+from workday.forms import _click_option, _visible_options, ck, covers  # noqa: E402
 
 PAGE = """
 <div id="stale" role="listbox"><div role="option">Welder Training and Testing Institute</div></div>
@@ -28,7 +28,33 @@ async def clicked(page):
     return await page.evaluate("window.clicked")
 
 
+def check_whole_word_name_matching() -> None:
+    """A typeahead pick must name everything the user asked for. Every WRONG pair below was really selected by the old
+    'contains the first word' rule against Cisco's School list."""
+    wrong = [
+        ("Indian Institute of Information Technology", "Indian Institute of Technology Goa"),
+        ("Arkansas State University, Mountain Home", "Mount Carmel University"),
+        ("Indian Institute of Science", "Indian Institute of Science Education and Research Goa"),
+        ("Indian Institute of Technology Bombay", "IIT Goa"),
+        ("MySQL", "SQL"), ("Smith College", "MIT"),
+    ]
+    for label, wanted in wrong:
+        assert not covers(label, wanted), (label, wanted)
+    right = [
+        ("Stanford University", "Stanford University"), ("Python (Programming Language)", "Python"),
+        ("Indian Institute of Technology, Bombay", "Indian Institute of Technology Bombay"),   # punctuation/comma differences
+        ("Universite de Montreal", "Universit\u00e9 de Montr\u00e9al"),                          # accents
+        ("Massachusetts Institute of Technology (MIT)", "Massachusetts Institute of Technology"),
+        ("SQL Server", "SQL"),
+    ]
+    for label, wanted in right:
+        assert covers(label, wanted), (label, wanted)
+    assert not covers("Anything", "")       # nothing asked, nothing to match
+    print("whole-word name matching: ok")
+
+
 async def main() -> None:
+    check_whole_word_name_matching()
     assert ck("B.S.") == ck("BS") == "bs" and ck("Bachelor's") == ck("Bachelors")
     async with async_playwright() as p:
         b = await p.chromium.launch()

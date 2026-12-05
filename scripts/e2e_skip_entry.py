@@ -94,7 +94,9 @@ final = j("GET", f"/api/applications/{app_id}")
 events = [e["message"] for e in j("GET", f"/api/applications/{app_id}/events")]
 text = " | ".join(events)
 
-check("the missing school was asked about", school_q is not None, (school_q or {}).get("label", "never asked"))
+check("the missing school was asked about", school_q is not None,
+      (school_q or {}).get("label", "never asked - the test account's saved draft for this job may already hold an education entry "
+                                    "(Workday keeps drafts and the run never overwrites a filled field); delete it there and retry"))
 if school_q:
     check("the question is marked skippable", school_q.get("skippable") is True)
     check("the 'No Items.' placeholder is not offered as a choice", not any("no items" in (o or "").lower() for o in (school_q["options"] or [])),

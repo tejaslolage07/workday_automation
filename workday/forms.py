@@ -10,6 +10,7 @@ Design notes (learned from the captured artifacts):
 from __future__ import annotations
 
 import re
+from collections import Counter
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Callable
@@ -111,6 +112,22 @@ def norm(s: str) -> str:
     s = unicodedata.normalize("NFD", s or "")
     s = "".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", s).strip().lower()
+
+
+_STOP_WORDS = {"of", "the", "and", "at", "in", "for", "de", "la"}
+
+
+def tokens(s: str) -> set[str]:
+    """The distinguishing words of a name: lower-case, no accents/punctuation, parentheticals and filler dropped."""
+    return {t for t in re.findall(r"[a-z0-9]+", norm(re.sub(r"\(.*?\)", " ", s or ""))) if t not in _STOP_WORDS}
+
+
+def covers(label: str, wanted: str) -> bool:
+    """True if ``label`` names everything ``wanted`` does (it may add words: 'Python' -> 'Python (Programming
+    Language)'). Whole words, never substrings: 'SQL' is not 'MySQL' and 'Indian Institute of Technology Goa' is
+    not 'Indian Institute of Information Technology'. A wrong pick on a real application is worse than asking."""
+    w = tokens(wanted)
+    return bool(w) and w <= tokens(label)
 
 
 async def scan_fields(page: Page) -> list[FieldInfo]:
@@ -244,6 +261,20 @@ async def fill_multiselect(page: Page, f: FieldInfo, wanted: list[str], collect:
     A selection sticks only on a *leaf* click, which also closes the list.
     """
     specific = [w for w in wanted if w != ANY]
+    chips = _loc(page, f).locator("[data-automation-id='selectedItem']")
+
+    async def selected() -> list[str]:
+        return [(await chips.nth(i).inner_text()).strip() for i in range(await chips.count())]
+
+    async def unselect(text: str) -> None:
+        """Undo a pick by clicking the chip's x."""
+        for i in range(await chips.count()):
+            if (await chips.nth(i).inner_text()).strip() == text:
+                await chips.nth(i).locator("[data-automation-id='DELETE_charm']").click()
+                await page.wait_for_timeout(500)
+                return
+
+    base = await selected()  # what was already chosen: only a NEW chip counts as this call's result
     box = _loc(page, f).locator("[data-automation-id='multiselectInputContainer']").first
     await box.click()
     await page.wait_for_timeout(700)
@@ -261,21 +292,29 @@ async def fill_multiselect(page: Page, f: FieldInfo, wanted: list[str], collect:
         return False
 
     async def done() -> bool:
-        return await _loc(page, f).locator("[data-automation-id='selectedItem']").count() > 0
+        return len(await selected()) > len(base)
 
     async def attempt(query: str, *accept) -> str | None:
         """Type ``query`` into the widget's search box and take the first leaf that satisfies the
         first predicate in ``accept`` that matches anything (earlier predicates win)."""
+        before = await selected()
         await page.keyboard.type(query[:24], delay=35)
         await page.keyboard.press("Enter")
         await page.wait_for_timeout(1300)
-        if await done():  # Enter on a unique match selects it and closes the list
-            return (await _loc(page, f).locator("[data-automation-id='selectedItem']").first.inner_text()).strip()
-        leaves = [l for l, cat in await _list_items(page) if not cat]
-        hit = next((l for pred in accept for l in leaves if pred(l)), None)
-        if hit and await pick(hit) and await done():
-            await page.keyboard.press("Escape")
-            return hit
+        now = await selected()
+        new = list((Counter(now) - Counter(before)).elements())
+        if new:  # Enter on a unique match selects it and closes the list...
+            if any(pred(new[-1]) for pred in accept):
+                return new[-1]
+            # ...but if the previous search's results were still showing, Enter takes a stale item instead
+            # (seen: "Mount Carmel University" -> "Arkansas State University, Mountain Home"). Undo, don't trust it.
+            await unselect(new[-1])
+        else:
+            leaves = [l for l, cat in await _list_items(page) if not cat]
+            hit = next((l for pred in accept for l in leaves if pred(l)), None)
+            if hit and await pick(hit) and await done():
+                await page.keyboard.press("Escape")
+                return hit
         await page.keyboard.press("ControlOrMeta+A")
         await page.keyboard.press("Backspace")
         await page.wait_for_timeout(700)
@@ -284,18 +323,17 @@ async def fill_multiselect(page: Page, f: FieldInfo, wanted: list[str], collect:
     # 1) search: the full value first
     for w in specific[:3]:
         hit = await attempt(re.sub(r"\(.*?\)", "", w).strip(),
-                            lambda l, w=w: norm(l) == norm(w), lambda l, w=w: norm(w) in norm(l))
+                            lambda l, w=w: norm(l) == norm(w), lambda l, w=w: covers(l, w))
         if hit:
             return hit
 
-    # 1b) typeahead lists (School, Skills) only render after typing; loosen a value that had no
-    # exact match to its leading words, accepting only a result that contains the first word
+    # 1b) typeahead lists (School, Skills) only render after typing, and a long value can miss on the full text:
+    # search on its leading words, but still accept only a result that covers EVERY word of the value
     for w in specific[:1]:
         words = re.sub(r"\(.*?\)", "", w).split()
         if len(words) > 1:
-            first = norm(words[0])
             for q in dict.fromkeys([" ".join(words[:2]), words[0]]):
-                hit = await attempt(q, lambda l, first=first: first in norm(l))
+                hit = await attempt(q, lambda l, w=w: covers(l, w))
                 if hit:
                     return hit
 
