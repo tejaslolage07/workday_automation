@@ -1,0 +1,13 @@
+argon2-cffi==25.1.0
+beautifulsoup4==4.15.0
+cryptography==51.0.1
+fastapi==0.165.1
+lxml==6.2.1
+playwright==1.65.3
+pydantic==2.14.4
+python-dotenv==1.2.4
+python-multipart==0.0.34
+requests==2.34.2
+starlette==1.10.0
+uvicorn==0.55.0
+websockets==17.4

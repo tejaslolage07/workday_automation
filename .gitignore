@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+# captured pages may contain tenant-specific content; keep out of VCS by default
+artifacts/
+*.db
+*.key
+.secrets/
+data/
