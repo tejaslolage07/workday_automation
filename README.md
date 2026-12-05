@@ -54,8 +54,9 @@ submitted | not_submitted | failed | cancelled`. At most two runs execute at onc
   passwords (Fernet-encrypted), run history.
 * `.secrets/app.key` — encryption key (mode 600), generated on first start; or set `APP_ENCRYPTION_KEY`.
   **Lose it and stored Workday/IMAP passwords can't be recovered.**
-* `.env` — read only by the capture/test tooling (`TESTING_EMAIL_ADDRESS`, `TESTING_EMAIL_IMAP_PASSWORD`);
-  the app never writes it. All of these paths are in `.gitignore`.
+* `.env` — optional; copy `.env.example` to `.env`. The app reads `APP_ENCRYPTION_KEY` / `APP_DB_PATH` from it,
+  and the capture/test tooling reads `TESTING_EMAIL_ADDRESS`, `TESTING_EMAIL_IMAP_PASSWORD` (and `TESTING_EMAIL_IMAP_HOST`).
+  Nothing writes it. All of these paths are in `.gitignore`.
 
 ## Testing without touching real data
 

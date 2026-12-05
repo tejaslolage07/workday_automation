@@ -1,4 +1,4 @@
-"""Paths and secrets. Nothing here reads or writes the user's .env."""
+"""Paths and secrets. The user's .env is read (APP_* settings) but never written."""
 from __future__ import annotations
 
 import os
