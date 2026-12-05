@@ -10,8 +10,8 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-DATA_DIR = ROOT / "data"
-DB_PATH = Path(os.getenv("APP_DB_PATH", DATA_DIR / "app.db"))
+DATA_DIR = Path(os.getenv("APP_DATA_DIR") or ROOT / "data")   # database + per-run screenshots live here
+DB_PATH = Path(os.getenv("APP_DB_PATH") or DATA_DIR / "app.db")
 SECRETS_DIR = ROOT / ".secrets"
 STATIC_DIR = ROOT / "app" / "static"
 RUN_ARTIFACTS = DATA_DIR / "runs"            # per-run screenshots / HTML snapshots
